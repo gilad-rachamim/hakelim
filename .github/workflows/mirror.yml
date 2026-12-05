@@ -24,6 +24,9 @@ jobs:
           HAVE=$(curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/site/.mirror-of" 2>/dev/null || true)
           echo "source main: $SRC / mirrored: $HAVE"
           if [ "$SRC" = "$HAVE" ]; then echo "up to date"; exit 0; fi
+          # mirror-hakelim במאגר המקור דוחף לאותו ענף site; concurrency לא חוצה מאגרים.
+          # שומרים את מצב הענף עכשיו, ודוחפים רק אם אף אחד לא עדכן אותו בינתיים.
+          CUR=$(git ls-remote "$DST_URL" refs/heads/site | cut -f1)
           git clone --depth 1 "$SRC_URL" src
           cd src
           test "$(git rev-parse HEAD)" = "$SRC" || SRC=$(git rev-parse HEAD)
@@ -35,4 +38,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -q -m "mirror of gilad-rachamim.github.io@$SRC"
-          git push -f "$DST_URL" site
+          if ! git push --force-with-lease="site:$CUR" "$DST_URL" site; then
+            NOW=$(git ls-remote "$DST_URL" refs/heads/site | cut -f1)
+            if [ "$NOW" != "$CUR" ]; then
+              echo "site was updated by another writer during this run ($CUR -> $NOW); skipping, next run rechecks"
+              exit 0
+            fi
+            exit 1
+          fi
